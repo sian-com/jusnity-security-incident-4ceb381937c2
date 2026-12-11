@@ -29,7 +29,7 @@ def get_conn():
 
 def entry_point(request: Request) -> str:
     # 拠点機器（edge）を経由した要求には、edge が X-Lab-Entry: branch-edge を付けて中継する
-    return "branch_edge" if request.headers.get("x-lab-entry") == "branch-edge" else "hq_lan"
+    return "branch_edge" if (request.headers.get("x-lab-entry") or "").strip().lower() == "branch-edge" else "hq_lan"
 
 
 def authenticate(authorization: Optional[str]) -> dict:
