@@ -1,23 +1,31 @@
-"""拠点ネットワーク機器役の教材アプリ（架空のファームウェア LabEdge 1.0.3）。
+"""拠点ネットワーク機器役の教材アプリ（架空のファームウェア LabEdge 1.0.4、修正版）。
 
-実在の製品・既知の脆弱性を模したものではありません。教材用に自作した小さな不具合だけを含みます。
-- 管理API /mgmt/config/backup：管理キーのヘッダーが「付いているときだけ」照合する不具合（無ければ素通し）
-- 中継API /relay/{path}：拠点から本社サーバーへ、どのパスでも中継してしまう
+実在の製品・既知の脆弱性を模したものではありません。
+- 層1：管理API /mgmt/config/backup は管理キーを必ず照合し（無い・空・誤りは 401）、秘密情報は伏せ字で返す
+- 層2：中継API /relay/{path} は業務に要る本社APIだけを許可リストで中継する
 """
 import hmac
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
 from typing import Optional
 
-from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import FastAPI, Header, Request
+from fastapi.responses import JSONResponse, Response
 
-FIRMWARE_VERSION = "1.0.3"
+FIRMWARE_VERSION = "1.0.4"
 HQ_URL = os.environ.get("HQ_URL", "http://hq:8000")
 ADMIN_KEY = os.environ["EDGE_ADMIN_KEY"]
 CONFIG_PATH = os.environ.get("EDGE_CONFIG_PATH", "/app/config/edge_config.json")
+RELAY_ALLOWLIST = {"api/branch/shipments"}
+SECRET_KEYS = {"api_token", "admin_key", "password", "secret"}
+REDACTED = "***redacted***"
+NO_STORE = {"Cache-Control": "no-store"}
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s lab-edge %(message)s")
+log = logging.getLogger("lab-edge")
 
 app = FastAPI(title="Lab Edge Device", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -27,10 +35,19 @@ def load_config() -> dict:
         return json.load(f)
 
 
-def require_admin(x_admin_key: Optional[str]) -> None:
-    # 不具合（1.0.3）：ヘッダーがあるときだけ照合し、ヘッダーが無い要求は管理者として通してしまう
-    if x_admin_key is not None and not hmac.compare_digest(x_admin_key, ADMIN_KEY):
-        raise HTTPException(status_code=403, detail="invalid_admin_key")
+def redact(obj):
+    if isinstance(obj, dict):
+        return {k: (REDACTED if k in SECRET_KEYS else redact(v)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact(v) for v in obj]
+    return obj
+
+
+def admin_ok(x_admin_key: Optional[str]) -> bool:
+    # 層1：ヘッダーが無い・空・誤りのいずれも拒否する
+    if not x_admin_key:
+        return False
+    return hmac.compare_digest(x_admin_key.encode("utf-8"), ADMIN_KEY.encode("utf-8"))
 
 
 @app.get("/ready")
@@ -46,24 +63,27 @@ def ready():
 
 @app.get("/mgmt/config/backup")
 def config_backup(x_admin_key: Optional[str] = Header(default=None)):
-    require_admin(x_admin_key)
-    cfg = load_config()
-    cfg["admin_key"] = ADMIN_KEY
-    return {"firmware": FIRMWARE_VERSION, "config": cfg}
+    if not admin_ok(x_admin_key):
+        log.info("mgmt_backup denied")
+        return JSONResponse({"detail": "admin_authentication_required"}, status_code=401, headers=NO_STORE)
+    log.info("mgmt_backup allowed")
+    cfg = redact(load_config())
+    return JSONResponse({"firmware": FIRMWARE_VERSION, "secrets_redacted": True, "config": cfg}, headers=NO_STORE)
 
 
 @app.get("/relay/{path:path}")
 def relay(path: str, request: Request, authorization: Optional[str] = Header(default=None)):
-    # 不備（main）：拠点から本社へ、業務に要るパスかどうかを見ずに何でも中継する
+    # 層2：許可リストに完全一致するパスだけを中継する（.. や %2e%2e、別のAPIは拒否）
+    if path not in RELAY_ALLOWLIST:
+        log.info("relay denied path_len=%d", len(path))
+        return JSONResponse({"detail": "relay_path_not_allowed"}, status_code=403, headers=NO_STORE)
     url = f"{HQ_URL}/{path}"
-    if request.url.query:
-        url += f"?{request.url.query}"
     req = urllib.request.Request(url)
     if authorization:
         req.add_header("Authorization", authorization)
     req.add_header("X-Lab-Entry", "branch-edge")
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
-            return Response(content=r.read(), status_code=r.status, media_type=r.headers.get("content-type"))
+            return Response(content=r.read(), status_code=r.status, media_type=r.headers.get("content-type"), headers=NO_STORE)
     except urllib.error.HTTPError as e:
-        return Response(content=e.read(), status_code=e.code, media_type=e.headers.get("content-type"))
+        return Response(content=e.read(), status_code=e.code, media_type=e.headers.get("content-type"), headers=NO_STORE)

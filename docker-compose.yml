@@ -1,4 +1,4 @@
-name: jusnity-lab-d210-main
+name: jusnity-lab-d210-solution
 
 services:
   db:
@@ -9,6 +9,8 @@ services:
       POSTGRES_PASSWORD: demo_pg_root_pass_change_me
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - hq_db
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_hq"]
       interval: 2s
@@ -23,6 +25,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - site_link
+      - hq_db
     ports:
       - "127.0.0.1:${LAB_HQ_PORT:-24841}:8000"
 
@@ -34,7 +39,14 @@ services:
       EDGE_ADMIN_KEY: demo_edge_admin_key_change_me
     depends_on:
       - hq
+    networks:
+      - site_link
     ports:
       - "127.0.0.1:${LAB_PORT:-24840}:8080"
 
-# 構成上の不備（main）：全サービスが1つの既定ネットワークにいて、拠点機器から本社DBまで直接届く
+# 層2：拠点機器（edge）と本社サーバー（hq）の間だけをつなぐ site_link と、
+#       本社サーバーとDBだけの内部ネットワーク hq_db に分ける。edge は hq_db に参加しないので DB に届かない
+networks:
+  site_link:
+  hq_db:
+    internal: true

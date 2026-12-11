@@ -1,7 +1,7 @@
 -- 教材用の架空データベース（本社サーバー役）。実在の組織・個人とは関係ありません。
 
--- 構成上の不備（main）：アプリ接続ロールがスーパーユーザーのまま運用されている
-CREATE ROLE hq_app LOGIN SUPERUSER PASSWORD 'hq_app_demo_pass';
+-- 層3（solution）：アプリ接続ロールは非スーパーユーザー。権限はファイル末尾で業務に要る分だけ与える
+CREATE ROLE hq_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD 'hq_app_demo_pass';
 
 -- 本社サーバーにある「取引先・従業員などの個人情報」（架空。項目は氏名・郵便番号・住所・電話番号・メールアドレスの5つ）
 CREATE TABLE lab_contacts (
@@ -53,7 +53,7 @@ INSERT INTO lab_shipments VALUES
 ('SHP-0002', 'SITE-OVERSEAS-01', 'delivered'),
 ('SHP-0003', 'SITE-OVERSEAS-01', 'preparing');
 
--- 個人情報アクセスの監査記録（テーブルはあるが、main のアプリは何も書き込まない）
+-- 個人情報アクセスの監査記録（層4：アプリは追記だけ。更新・削除・読み出しはできない）
 CREATE TABLE lab_pi_access_log (
     log_id        BIGSERIAL PRIMARY KEY,
     logged_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -63,3 +63,17 @@ CREATE TABLE lab_pi_access_log (
     decision      TEXT NOT NULL,
     record_count  INTEGER NOT NULL DEFAULT 0
 );
+
+-- 層3・層4（solution）：最小権限
+REVOKE ALL ON DATABASE lab_hq FROM PUBLIC;
+GRANT CONNECT ON DATABASE lab_hq TO hq_app;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO hq_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+
+GRANT SELECT ON lab_contacts TO hq_app;
+GRANT SELECT (account_id, api_token, role, is_active) ON lab_accounts TO hq_app;
+GRANT SELECT ON lab_shipments TO hq_app;
+GRANT INSERT ON lab_pi_access_log TO hq_app;
+GRANT USAGE ON SEQUENCE lab_pi_access_log_log_id_seq TO hq_app;
