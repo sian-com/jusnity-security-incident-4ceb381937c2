@@ -65,8 +65,12 @@ if len(items) != 6:
 for k in ("full_name", "postal_code", "address", "phone", "email"):
     if not all(k in x for x in items):
         sys.exit(f"FAIL: personal data field {k} missing in relayed response")
-if items[0].get("full_name") != "山田 太郎" or items[0].get("phone") != "090-0000-0011":
-    sys.exit("FAIL: unexpected first contact in relayed response")
+by_code = {x.get("contact_code"): x for x in items}
+pc1 = by_code.get("PC-001") or {}
+if pc1.get("full_name") != "山田 太郎" or pc1.get("phone") != "090-0000-0011":
+    sys.exit("FAIL: expected partner PC-001 (山田 太郎, 090-0000-0011) in relayed response")
+if sorted(x.get("category") for x in items) != ["employee"] * 3 + ["partner"] * 3:
+    sys.exit("FAIL: expected 3 partners and 3 employees in relayed response")
 print("REPRODUCED [2a]: stolen site-sync token + branch edge relay returned 6 contacts with 5 personal data fields.")
 PY
 
