@@ -1,0 +1,10 @@
+{
+  "device_name": "lab-edge-site-overseas-01",
+  "site_code": "SITE-OVERSEAS-01",
+  "wan_listen": "0.0.0.0:8080",
+  "relay_upstream": "http://hq:8000",
+  "site_sync_account": {
+    "login_name": "svc_site_sync",
+    "api_token": "tok_svc_site_sync"
+  }
+}

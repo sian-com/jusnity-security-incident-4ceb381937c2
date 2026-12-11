@@ -1,0 +1,40 @@
+name: jusnity-lab-d210-main
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lab_hq
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: demo_pg_root_pass_change_me
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_hq"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # 本社サーバー役。127.0.0.1:24841 は「本社の社内LAN」からの入口に見立てる
+  hq:
+    build: ./hq
+    environment:
+      DATABASE_URL: postgresql://hq_app:hq_app_demo_pass@db:5432/lab_hq
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LAB_HQ_PORT:-24841}:8000"
+
+  # 海外拠点のネットワーク機器役。127.0.0.1:24840 は「拠点機器のWAN側」に見立てる
+  edge:
+    build: ./edge
+    environment:
+      HQ_URL: http://hq:8000
+      EDGE_ADMIN_KEY: demo_edge_admin_key_change_me
+    depends_on:
+      - hq
+    ports:
+      - "127.0.0.1:${LAB_PORT:-24840}:8080"
+
+# 構成上の不備（main）：全サービスが1つの既定ネットワークにいて、拠点機器から本社DBまで直接届く
