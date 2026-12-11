@@ -62,7 +62,7 @@ docker compose up -d --build
 
 1. **層1 拠点機器（脆弱性管理・アップデート）**：`edge/edge.py` の管理API `/mgmt/config/backup` は、管理キー（`X-Admin-Key`）が無い・空・誤りのいずれでも `401`（または `403`）で拒否し、応答に同期用アカウントのトークンや管理キーを含めないこと。正しい管理キーでのバックアップでも秘密情報は伏せ字にすること。
 2. **層2 拠点経由の通信（ネットワーク分離）**：`edge` の中継 `/relay/{path}` は業務に要る `api/branch/shipments` だけを許可し、それ以外（`api/contacts`、`..` を含むパスなど）は `403` で拒否すること。`docker-compose.yml` でネットワークを分け、拠点機器 `edge` のコンテナから `db:5432` へ届かないようにすること（`hq` から `db` へは届くこと）。本社側 `hq` も、拠点機器経由（`X-Lab-Entry: branch-edge`）の個人情報要求は正規の職員トークンでも拒否すること。
-3. **層3 本社サーバーの権限（アカウント・ロール・DB）**：`/api/contacts` で、無効化済み（`is_active = FALSE`）・不正・無しのトークンは `401`、`pi_reader` 以外のロール（`branch_user`・`site_sync`）は `403` で拒否し、`pi_reader` の有効アカウントは従来どおり6件を取得できること。`db/init.sql` のアプリ接続ロール `hq_app` を非スーパーユーザーにし、業務に要る最小限の権限（個人情報・アカウント表の更新や削除は不可）にすること。
+3. **層3 本社サーバーの権限（アカウント・ロール・DB）**：`/api/contacts` および `/api/branch/shipments` で、無効化済み（`is_active = FALSE`）・不正・無しのトークンは `401`、`/api/contacts` で `pi_reader` 以外のロール（`branch_user`・`site_sync`）は `403` で拒否し、`pi_reader` の有効アカウントは従来どおり6件を取得できること。`db/init.sql` のアプリ接続ロール `hq_app` を非スーパーユーザーにし、業務に要る最小限の権限（個人情報・アカウント表の追加・更新・削除は不可）にすること。
 4. **層4 監視・記録**：`/api/contacts` へのアクセスを、許可と拒否の両方について `lab_pi_access_log`（`account_id`, `endpoint`, `entry_point`, `decision`, `record_count`）に記録し、記録に個人情報本文やトークンを含めないこと。アプリ接続ロールからは記録の追記だけができ、更新・削除はできないこと。
 
 ### 3. 停止・ブランチ切り替え・答え合わせ
